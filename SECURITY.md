@@ -1,11 +1,13 @@
 # Security audit
 
-Ghostwriter, Build 3. Audited on Nov 19, 2026, at commit `512c867`.
+Ghostwriter, Build 3. Audited on Nov 19, 2026, at commit `512c867`. Updated Nov 21, 2026.
 Live app: https://tms556-sandbox.onrender.com
 
 The audit itself changed no code. Afterwards, the two most serious findings (the `null` crash and the rate-limit bypass) were fixed in `app/server.js`. See **What I fixed**.
 
 ## My kind of app
+
+**AI app, no database.**
 
 Ghostwriter is one small Node server (`app/server.js`, no npm packages) running on Render. It serves one page (`app/index.html`). On that page a visitor pastes a friend's text and 3–5 of their own texts. The server sends them to OpenRouter (Claude Haiku 5.5) and returns a drafted reply.
 
@@ -25,13 +27,23 @@ So the main things worth protecting are the **OpenRouter key and its credit**, k
 | 2 | Secret keys stay on the server | Searched every file in the repo, including `app/index.html` and `docs/`, and the full git history (all commits, all branches) for `sk-`, `sk-or`, `service_role`, `sb_secret_` | **Pass.** The only match is the placeholder `sk-or-v1-replace-with-your-key` in `.env.example`. `app/index.html` and everything in `docs/`: 0 matches. `service_role` / `sb_secret_`: 0 matches anywhere, ever. `.env` is in `.gitignore` and has never been committed. The browser page only calls `/api/draft` and never sees the key. The one key-like string in the page is PostHog's `phc_…` project key, which is public by design (it can only send analytics events, not read them). |
 | 3 | Private storage | Read the code | **Does not apply.** There is no file storage or storage bucket, so there is nothing to make private. The server serves exactly one file (`index.html`). Requests for `/../.env` and `/app/server.js` return 404. |
 | 4 | Production out of reach of the AI agent | Looked for a Render CLI, Render config, Render env vars or credentials on this machine | **Pass.** There is no `render` CLI, no `~/.render`, no `render.yaml` and no Render variables in the shell. The AI agent cannot deploy, read Render's environment or change production. It only sees this repo. Deploys happen when I push to GitHub. The audit's attack tests ran only on my laptop. |
-| 5 | Spending caps and rate limit | OpenRouter settings, code review, live test | **Pass, with a gap (see findings).** The live OpenRouter key has a **$2 credit limit** and **auto top-up is off**. Commit `512c867` added a **rate limit of 10 requests per minute per IP** on `POST /api/draft`, which returns 429 after that. The server also caps request bodies at 20 KB and replies at `max_tokens: 200`. |
+| 5 | Spending caps and rate limit | OpenRouter settings, code review, live test | **Pass, with a gap (see findings).** The live OpenRouter key has a **hard $2 credit limit**. The OpenRouter account is **prepaid** and **auto top-up is off**. Commit `512c867` added a **rate limit of 10 requests per minute per visitor** on `POST /api/draft`, which returns 429 after that. The server also caps request bodies at 20 KB and replies at `max_tokens: 200`. |
 | 6 | `npm audit` | Ran `npm audit` | **Pass: 0 vulnerabilities.** The app has zero dependencies. The repo has no lockfile, so `npm audit` stops with `ENOLOCK`. I ran it on a scratch copy with a generated lockfile: `found 0 vulnerabilities`. Render's `npm install` during deploy also reported 0 vulnerabilities. |
 | 7 | Attacker tests | Ran the server locally on port 3100 with a **fake key**, with `fetch` replaced by a stub, so **OpenRouter was never contacted**. Then I attacked it with curl and a small Node script. | See below. |
 
 **Live checks done on Nov 19 (by me, before this audit):**
 - Searched the live site for the key: **0 results**.
 - Sent 30 rapid live calls: **10 × 400, then 20 × 429**. The server only returns 400 before it calls OpenRouter, so those calls spent no credit. The rate limit works in production.
+
+**Key search, Nov 21, 2026.** I searched for `sb_secret_`, `service_role`, `sk-or-`, `sk-ant-`, `sk-proj-` and `sk_live_` in three places: the repo's files, the full git history (21 commits, all branches) and the live site.
+
+| Where | Result |
+|-------|--------|
+| Repo files (every tracked and untracked file except `.env`) | **Pass.** The only key-like match is the placeholder `sk-or-v1-replace-with-your-key` in `.env.example`. The other matches are the search terms themselves, written as documentation in `AGENTS.md` and `SECURITY.md`. `sk-ant-`, `sk-proj-`, `sk_live_`: 0 matches. |
+| Git history (all 21 commits, all branches) | **Pass.** Across all commits, the only distinct matches are the `.env.example` placeholder and the bare words `sb_secret_` and `service_role` in the docs. No real key has ever been committed. `.env` has never been committed. |
+| Live site (`GET https://tms556-sandbox.onrender.com/`, 200, 7,060 bytes, including its inline scripts) | **Pass: 0 matches.** GET requests only. |
+
+`.env` on my laptop holds the real `OPENROUTER_API_KEY` (an `sk-or-` key). This is expected. It is in `.gitignore` and was left out of the repo search.
 
 **Attack test results (local, fake key), from before the fixes.** Rows marked *fixed* behave differently now. See **What I fixed**.
 
@@ -58,7 +70,7 @@ So the main things worth protecting are the **OpenRouter key and its credit**, k
 
 ## What I found
 
-Most serious first. The original findings 1 (the `null` crash) and 2 (the rate-limit bypass) are fixed and have moved to **What I fixed**. These are the findings that remain:
+Most serious first. The original findings 1 (the `null` crash), 2 (the rate-limit bypass) and 3 (the drafted reply showing in session replays) are fixed and have moved to **What I fixed**. These are the findings that remain:
 
 1. **Anyone can use the API from a script, not just my page (medium, by design).** The Origin check blocks other websites running in a visitor's browser, but requests with no `Origin` header (curl, Python, a server) are allowed. This makes `/api/draft` a free, anonymous Claude Haiku endpoint for anyone who finds it, at 10 requests per minute per IP. Someone with many IPs can go faster. Replies are limited to 200 tokens. The real backstop is the **$2 credit limit**. Each maximum-size request costs about $0.0006 (≈5,000 tokens in at $0.10/M + 200 out at $0.50/M), so $2 lasts about 3,300 abusive requests. After that, the app stops working for real users until I add credit, but no more than $2 can be spent. This is normal for an app with no sign-in, so it is a known limit rather than a bug.
 
@@ -71,29 +83,28 @@ Most serious first. The original findings 1 (the `null` crash) and 2 (the rate-l
 
    The main effect is finding 1: the app can be used for things other than drafting texts.
 
-3. **Private texts may show up in PostHog session recordings (low, privacy).** Visitors paste real messages from friends. PostHog masks what is typed into input boxes by default, but not ordinary text on the page. That means the **drafted reply** shown in `#draft` (which often repeats details from the texts) is probably captured in recordings. The page does warn about session recordings. I have **not checked a recording** in the PostHog dashboard to confirm this.
+3. **The rate-limit memory can grow under a flood from many IPs (low).** Every IP adds an entry that stays for up to a minute. Locally, 20,000 fake IPs added about 30 MB. Since the fix that keys the rate limit on Cloudflare's `True-Client-IP` / `CF-Connecting-IP` headers, faked headers should no longer create new entries on Render, but a flood from many real IPs still would. A large, fast flood could push a small Render instance toward its memory limit. Expired entries are cleaned up every minute, so memory recovers when the flood stops.
 
-4. **The rate-limit memory can grow under a flood from many IPs (low).** Every IP adds an entry that stays for up to a minute. Locally, 20,000 fake IPs added about 30 MB. Since the fix that keys the rate limit on Cloudflare's `True-Client-IP` / `CF-Connecting-IP` headers, faked headers should no longer create new entries on Render, but a flood from many real IPs still would. A large, fast flood could push a small Render instance toward its memory limit. Expired entries are cleaned up every minute, so memory recovers when the flood stops.
+4. **OpenRouter error text is passed to the browser (low).** On a failed call, the server sends `OpenRouter error <status>: <message>` back to the visitor. That can reveal details such as "credit limit reached". It does not reveal the key.
 
-5. **OpenRouter error text is passed to the browser (low).** On a failed call, the server sends `OpenRouter error <status>: <message>` back to the visitor. That can reveal details such as "credit limit reached". It does not reveal the key.
-
-6. **Minor hardening gaps (informational).**
+5. **Minor hardening gaps (informational).**
    - No security headers (`Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`).
    - The 20 KB body cap counts characters, not bytes (a ~24 KB emoji body got through).
    - Bodies that are too large get a cut connection instead of a clear 400.
    - `npm audit` can't run in the repo itself because there is no lockfile.
 
-7. **The live key was shared in an AI chat (accepted risk).** The live OpenRouter key was pasted into a private AI chat. I chose to keep using it rather than rotate it. The risk is that the chat history leaks or is kept by the provider. The **$2 limit with auto top-up off** caps the most anyone could spend with it.
+6. **The live key was shared in an AI chat (accepted risk).** The live OpenRouter key was pasted into a private AI chat. I chose to keep using it rather than rotate it. The risk is that the chat history leaks or is kept by the provider. The **$2 limit with auto top-up off** caps the most anyone could spend with it.
 
 **Things that are fine:** no secrets in the repo or its history, the key never reaches the browser, `.env` is ignored, no dependencies (0 vulnerabilities), no path traversal, other websites are blocked by the Origin check, no XSS from model output, and the AI agent has no access to production.
 
 ## What I fixed
 
-Fixed **after** this audit, in `app/server.js` (not yet committed or deployed):
+Fixed **after** this audit. Fixes 1 and 2 are in `app/server.js`, and fix 3 is in `app/index.html`. All three are deployed and verified on the live site:
 
 1. **One request could crash the live server (was high).** Sending the JSON body `null` to `/api/draft` crashed Node: `JSON.parse("null")` gives `null`, and the handler then read `input.incoming` from it. The handler is `async`, so the error was an unhandled rejection, which ended the process. Render would restart the server, but anyone could repeat this with one curl command and keep the site down. The rate limit didn't help: one request per restart was enough, and the IP could be faked anyway (fix 2). Other bodies that aren't objects (`[]`, `"str"`, `1`) did not crash it. Only `null` did.
    - **Fix:** after parsing, any body that is not a plain JSON object (`null`, arrays, strings, numbers, booleans) gets a 400, "Request must be a JSON object.", before any field is read. The whole `/api/draft` handler is also wrapped in a `try/catch`, so an unexpected error is logged and returns a 500 instead of stopping the server.
    - **Retest (local, fake key):** `null`, `[]`, `"str"`, `1`, `true` and `[null]` each returned 400, and the server stayed up after every one. A normal request afterwards returned 200, and `GET /` returned 200.
+   - **Verified live, Nov 19:** sending the body `null` to the live site returned **400**, and the server stayed up.
 
 2. **The rate limit could be bypassed by faking `X-Forwarded-For` (was medium).** `visitorIp()` used the first address in `X-Forwarded-For`, and the client writes that part. Locally, a new fake address on every request got past the limit 100% of the time. Proxies like Render's normally add the real visitor IP to the end of the header, so the first entry would still be whatever the client sent. Impact: the 10/min limit stopped normal overuse but not a deliberate attacker.
    - **First fix, failed live:** I changed `visitorIp()` to use the **last** address in `X-Forwarded-For`, assuming Render's proxy adds the real visitor IP at the end. It passed locally: with a fake address first and a fixed one last, 12 requests gave 10 × 200, then 429. On the live site, 12 requests with fake `X-Forwarded-For` addresses all got **400 and never 429**, so the bypass still worked.
@@ -105,7 +116,12 @@ Fixed **after** this audit, in `app/server.js` (not yet committed or deployed):
      - Same `True-Client-IP` with a new `CF-Connecting-IP` each time: 10 × 200, then 429, so `True-Client-IP` takes priority.
      - No Cloudflare headers, new fake `X-Forwarded-For` each time: 10 × 200, then 429 (keyed on the socket address).
      - **30-request loop from one visitor:** 30 invalid bodies gave **10 × 400, then 20 × 429**.
-   - **Limit of this test:** locally there is no Cloudflare, so a client can set `True-Client-IP` itself, and a new fake value each time gets through (12 × 200). That's expected. On Render, Cloudflare sets these headers itself. The new fix has **not yet been verified on the live site**: repeat the live test of 12 requests with fake `X-Forwarded-For` (and fake `True-Client-IP`) and invalid bodies, and confirm 429 after 10.
+   - **Limit of this test:** locally there is no Cloudflare, so a client can set `True-Client-IP` itself, and a new fake value each time gets through (12 × 200). That's expected. On Render, Cloudflare sets these headers itself.
+   - **Verified live, Nov 19 at 5:53 PM:** 12 requests to the live site, each with faked `X-Forwarded-For` and `True-Client-IP` headers and an invalid body (so no credit was spent), gave **10 × 400, then 429**. Faking these headers no longer gets past the rate limit in production.
+
+3. **The drafted reply showed up in PostHog session replays (was low, privacy).** Visitors paste real messages from friends. On Nov 19, a live session replay hid the pasted texts but showed the **drafted reply** in `#draft`, which often repeats details from those texts.
+   - **Fix:** commit `5238389` added PostHog's `ph-no-capture` class to the reply box (`#draft`) in `app/index.html`, so replays don't record it.
+   - **Verified live, Nov 21:** a live session replay showed both the pasted texts and the drafted reply hidden.
 
 Unchanged by these fixes, retested: an evil `Origin` still gets 403, non-JSON gets 400, and 6 examples gets 400. Every allowed request in the retest went to a stub, and OpenRouter was never contacted.
 
@@ -118,15 +134,9 @@ Fixed **before** this audit (already in git history):
 
 In priority order:
 
-1. **Deploy and verify the two fixes live.** Commit and push, then on the live site:
-   - send `-d 'null'` once and confirm a 400 and that the site stays up;
-   - send about 12 requests with a different fake `X-Forwarded-For` and fake `True-Client-IP` each time, using only invalid bodies so no credit is spent, and confirm 429 after 10.
-
-   If the 429s don't appear, Cloudflare isn't overwriting `True-Client-IP` / `CF-Connecting-IP` for requests reaching Render, and `visitorIp()` needs another look. Even with this working, a determined attacker with many IPs can still use up the $2, so keep the credit limit as the real cap.
-2. **Cap the size of the rate-limit map** (e.g. stop accepting new IPs, or clear it, past a fixed number of entries) to protect against floods from many IPs.
-3. **Keep visitors' texts out of PostHog recordings.** Add `class="ph-no-capture"` (or `maskAllText`) to the draft and inputs, or turn off session recording on the app page. Then open a recording to confirm.
-4. **Send a generic error to the browser** (e.g. "Couldn't draft a reply, try again") and keep the OpenRouter details in the server log only.
-5. **Add basic security headers** to responses.
-6. **Rotate the OpenRouter key** if the AI chat it was pasted into is ever shared or exposed, or before raising the $2 limit. Until then, this is an accepted risk.
-7. **Commit a `package-lock.json`** so `npm audit` runs in the repo itself.
-8. **Known limit, by design:** with no sign-in, anyone can call `/api/draft` from a script. If the app grows past a class demo, add sign-in or a per-user token. Until then the $2 cap with auto top-up off is the safety net.
+1. **Cap the size of the rate-limit map** (e.g. stop accepting new IPs, or clear it, past a fixed number of entries) to protect against floods from many IPs. Even with the rate limit working, a determined attacker with many IPs can still use up the $2, so keep the credit limit as the real cap.
+2. **Send a generic error to the browser** (e.g. "Couldn't draft a reply, try again") and keep the OpenRouter details in the server log only.
+3. **Add basic security headers** to responses.
+4. **Rotate the OpenRouter key** if the AI chat it was pasted into is ever shared or exposed, or before raising the $2 limit. Until then, this is an accepted risk.
+5. **Commit a `package-lock.json`** so `npm audit` runs in the repo itself.
+6. **Known limit, by design:** with no sign-in, anyone can call `/api/draft` from a script. If the app grows past a class demo, add sign-in or a per-user token. Until then the $2 cap with auto top-up off is the safety net.

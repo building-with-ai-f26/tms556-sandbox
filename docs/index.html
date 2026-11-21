@@ -262,9 +262,10 @@
             <li>Full audit: <a href="https://github.com/building-with-ai-f26/tms556-sandbox/blob/main/SECURITY.md">SECURITY.md</a> in the repo.</li>
           </ul>
         </li>
-        <li><strong>Analytics:</strong> PostHog and session replay verified on the live site on Nov 19. The pasted texts are hidden in replays, but the drafted reply is still visible. Masking it is planned.</li>
+        <li><strong>Analytics:</strong> PostHog and session replay verified on the live site on Nov 19. As of Nov 21 (commit 5238389), both the pasted texts and the drafted reply are hidden in replays.</li>
         <li><strong>Hosting cost:</strong> $0.</li>
       </ul>
+      <p><strong>Next (Build 4):</strong> Ghostwriter will remember your style examples so you don't have to paste them every time.</p>
     </section>
 
     <!-- WEEKLY BUILD LOG (Updated at least twice a week via Git commits) -->
@@ -296,11 +297,13 @@
       </div>
 
       <div class="log-entry">
-        <h3>Build 3 · Build.exe: The Core Workflow (Due Nov 23)</h3>
+        <h3>Build 3 · Go Live & Security Audit (Due Nov 23)</h3>
         <ul>
-          <li><strong>What shipped:</strong> [End-to-end workflow working with real inputs + PostHog funnel events]</li>
-          <li><strong>What broke / changed in PRD:</strong> [Fill in]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>What shipped:</strong> Ghostwriter is live on Render at <a href="https://tms556-sandbox.onrender.com">tms556-sandbox.onrender.com</a> and works on a phone. A security audit is in <a href="https://github.com/building-with-ai-f26/tms556-sandbox/blob/main/SECURITY.md">SECURITY.md</a>. Rate limit: 10 requests per minute per visitor, keyed on True-Client-IP. Bad request bodies no longer crash the server. Drafted replies are hidden from session replays. AGENTS.md has a Shipping section, an Ask me first list and a rule from a real mistake. Also PRD v3.</li>
+          <li><strong>What I learned:</strong> A local test is not proof for anything that depends on the host, because Render's proxy changes headers.</li>
+          <li><strong>What broke / changed in PRD:</strong> My first rate-limit fix (using the last X-Forwarded-For address) passed locally but failed live, so I replaced it with True-Client-IP. Mac Terminal lost access to the Desktop folder once. Render couldn't see my repo in the class org, so I connected it as a public repo and deploy manually. In one test, the AI copied one of my example texts into its draft. PRD: v3 adds hosting, data and security choices.</li>
+          <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 used so far, and the live key is capped at $2. Render: $0. Claude Code: Claude Pro plan; /cost for the Nov 19 session ≈ $3.53 estimated. Hours: Nov 19: ~2.5 hr · Nov 21: ~1 hr · Total ≈ 3.5 hr.</li>
+          <li><strong>What's next:</strong> Build 4: Ghostwriter will remember your style examples so you don't have to paste them every time.</li>
         </ul>
       </div>
 

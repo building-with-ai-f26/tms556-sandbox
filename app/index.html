@@ -42,6 +42,10 @@
   button { margin-top: 4px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer;
            background: var(--accent); color: #fff; border: none; border-radius: 8px; }
   button:disabled { opacity: 0.6; cursor: wait; }
+  button.secondary { background: var(--card); color: var(--accent); border: 1px solid var(--accent); margin: 0 0 20px; }
+  button.link { background: none; color: var(--accent); padding: 0; margin: 0; font-weight: 400;
+                font-size: 13px; text-decoration: underline; }
+  .status { font-size: 14px; color: var(--muted); margin: 10px 0 0; }
   .draft { background: var(--bg); border-radius: 8px; padding: 12px; white-space: pre-wrap; }
   .error { background: var(--err-bg); color: var(--err-text); border-radius: 8px; padding: 12px; }
   .note { font-size: 13px; color: var(--muted); margin-bottom: 0; }
@@ -53,6 +57,8 @@
   <h1>Ghostwriter</h1>
   <p class="sub">Build 2: paste Carly's text and a few of your own, and AI drafts a reply in your style. Nothing is sent.</p>
   <p class="note">Heads up: this page uses PostHog analytics, including session recordings, so I can see how visitors use it.</p>
+
+  <button id="example" class="secondary" type="button">Try an example</button>
 
   <div class="card">
     <label for="incoming">Carly's text</label>
@@ -67,7 +73,12 @@
     <input class="ex" placeholder="Example 3">
     <input class="ex" placeholder="Example 4 (optional)">
     <input class="ex" placeholder="Example 5 (optional)">
-    <button id="go">Draft reply</button>
+    <p class="note">Your examples are saved in this browser only.
+      <button id="clear" class="link" type="button">Clear saved examples</button>
+      <span id="cleared" hidden>Saved examples cleared.</span>
+    </p>
+    <button id="go" type="button">Draft reply</button>
+    <p class="status" id="status" aria-live="polite"></p>
   </div>
 
   <div class="card" id="result" hidden>
@@ -80,37 +91,99 @@
 
 <script>
 const $ = id => document.getElementById(id);
+const exInputs = [...document.querySelectorAll(".ex")];
+
+// ---- (1) Try an example: made-up sample texts, not real messages ----
+const SAMPLE_INCOMING = "are we still on for trivia this week??";
+const SAMPLE_EXAMPLES = ["lol yes omw", "ok wait that's so funny 😭", "can't tonight, tmrw?"];
+
+function fillExample() {
+  // Setting .value from code does NOT fire "input", so the samples
+  // never overwrite the user's saved examples in localStorage.
+  $("incoming").value = SAMPLE_INCOMING;
+  exInputs.forEach((input, i) => { input.value = SAMPLE_EXAMPLES[i] || ""; });
+}
+
+// ---- (2) Save style examples in this browser (localStorage) ----
+// Only the style examples are saved, never Carly's text.
+// Wrapped in try/catch: storage can be blocked (e.g. some private windows).
+const STORAGE_KEY = "ghostwriter.styleExamples";
+
+function saveExamples() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(exInputs.map(i => i.value))); } catch {}
+}
+
+function loadExamples() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (Array.isArray(saved)) {
+      exInputs.forEach((input, i) => { input.value = typeof saved[i] === "string" ? saved[i] : ""; });
+    }
+  } catch {}
+}
+
+function clearExamples() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch {}
+  exInputs.forEach(input => { input.value = ""; });
+  $("cleared").hidden = false;
+  setTimeout(() => { $("cleared").hidden = true; }, 2500);
+}
+
+// ---- (3) Loading state and friendly errors ----
+function setBusy(busy) {
+  $("go").disabled = busy;
+  $("example").disabled = busy;
+  $("go").textContent = busy ? "Drafting…" : "Draft reply";
+  $("status").textContent = busy ? "Drafting… (first try can take up to a minute)" : "";
+}
+
+// Turn a failed response into a message a person can act on.
+function friendlyError(status, serverMessage) {
+  if ((status === 400 || status === 429) && serverMessage) return serverMessage; // already friendly
+  if (status === 403) return "This page isn't allowed to reach the drafting service.";
+  return "The AI couldn't write a draft just now. Wait a few seconds and try again.";
+}
 
 async function draft() {
   const incoming = $("incoming").value.trim();
-  const examples = [...document.querySelectorAll(".ex")].map(i => i.value.trim()).filter(Boolean);
+  const examples = exInputs.map(i => i.value.trim()).filter(Boolean);
   $("error").hidden = true;
   $("result").hidden = true;
-  $("go").disabled = true;
-  $("go").textContent = "Drafting…";
+  setBusy(true);
   try {
-    const res = await fetch("/api/draft", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ incoming, examples }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Something went wrong.");
+    let res;
+    try {
+      res = await fetch("/api/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ incoming, examples }),
+      });
+    } catch (e) {
+      console.error("Network error calling /api/draft:", e);
+      throw new Error("Can't reach Ghostwriter's server. Check your connection and try again.");
+    }
+    // Some errors (e.g. a host error page during a cold start) aren't JSON.
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.draft) {
+      console.error("Draft failed:", res.status, data);
+      throw new Error(friendlyError(res.status, data && data.error));
+    }
     $("draft").textContent = data.draft;
     const u = data.usage;
     $("meta").textContent = `Model: ${data.model}` + (u ? ` · ${u.prompt_tokens} tokens in, ${u.completion_tokens} out` : "");
     $("result").hidden = false;
   } catch (e) {
-    $("error").textContent = e.message === "Failed to fetch"
-      ? "Can't reach the local backend. Is node app/server.js running?"
-      : e.message;
+    $("error").textContent = e.message;
     $("error").hidden = false;
   } finally {
-    $("go").disabled = false;
-    $("go").textContent = "Draft reply";
+    setBusy(false);
   }
 }
 
+loadExamples();
+exInputs.forEach(input => input.addEventListener("input", saveExamples));
+$("example").addEventListener("click", fillExample);
+$("clear").addEventListener("click", clearExamples);
 $("go").addEventListener("click", draft);
 </script>
 </body>

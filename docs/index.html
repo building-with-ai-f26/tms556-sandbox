@@ -237,9 +237,9 @@
       </figure>
       <figure style="margin: 0 0 12px;">
         <img src="images/after-try-example.png"
-             alt="After: the Ghostwriter app after clicking Try an example, with the boxes filled with made-up sample texts"
+             alt="After: the Ghostwriter app with a Try an example button, style examples saved in the browser with a Clear link, and a real draft"
              style="display: block; width: 100%; max-width: 600px; height: auto; border: 1px solid var(--border); border-radius: 8px;" />
-        <figcaption class="meta">After: "Try an example" fills in made-up sample texts in one click.</figcaption>
+        <figcaption class="meta">After: a Try an example button, style examples saved in the browser with a Clear link, and a real draft.</figcaption>
       </figure>
     </section>
 
@@ -385,6 +385,7 @@
         <ul>
           <li><strong>Chosen track:</strong> B: 3 outside users and replay findings.</li>
           <li><strong>Results and improvements:</strong> Tester 1 clicked "Draft reply" ~6 times (likely silent loading). Tester 2 opened the Product Page only and never reached the app. Tester 3 spent ~5 min typing style examples by hand. All three used the version before the fixes. Fixes: Try an example button, style examples saved in the browser, and clear loading and friendly errors (commit 812d43d, deployed Mon Nov 30 ~8:14 AM), plus an Open the Live App button at the top of this page. Before/after screenshots: <a href="#user-testing">Build 4 user testing</a>.</li>
+          <li><strong>What I learned:</strong> Watching replays showed problems testers never mentioned: empty boxes and silent loading cost them time, and my Product Page's main button didn't lead to the app. Fixing the first-time experience mattered more than the AI itself.</li>
           <li><strong>What broke / changed in PRD:</strong> Tester 2 never reached the app from the Product Page. PRD v4 adds iMessage and WhatsApp as non-goals, and Ghostwriter now drafts text replies you copy and send yourself.</li>
           <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 (OpenRouter shows $0.00 for the whole month, 24 requests) · Render: $0 (free plan) · Claude Code: Claude Pro plan; ~$0.74 estimated for the Nov 30 session (Nov 29 session not recorded) · Hours: Sun ~1 · Mon ~2 · Total ≈ 3 (my estimate)</li>
           <li><strong>What's next:</strong> Rename "Carly's text" so the app makes sense to strangers.</li>

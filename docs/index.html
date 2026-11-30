@@ -142,6 +142,27 @@
       font-size: 13px;
       color: var(--muted);
     }
+    .table-wrap {
+      overflow-x: auto;
+      margin: 0 0 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+    }
+    th, td {
+      text-align: left;
+      vertical-align: top;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
   </style>
 </head>
 <body>
@@ -150,9 +171,10 @@
     <header>
       <span class="eyebrow">NYU Stern · Building with AI · Fall 2026</span>
       <h1>Ghostwriter</h1>
-      <p class="tagline">An AI agent that drafts and sends iMessage replies in your own style, so busy people stop leaving texts unanswered.</p>
+      <p class="tagline">An AI agent that drafts text replies in your own style that you copy and send yourself, so busy people stop leaving texts unanswered.</p>
       <div class="cta-row">
-        <a class="btn" href="#live-demo" onclick="window.posthog && posthog.capture('clicked_try_product')">See the Product →</a>
+        <a class="btn" href="https://tms556-sandbox.onrender.com" onclick="window.posthog && posthog.capture('clicked_open_live_app')">Open the Live App →</a>
+        <a class="btn btn-secondary" href="#live-demo" onclick="window.posthog && posthog.capture('clicked_try_product')">See the Product</a>
         <a class="btn btn-secondary" href="#prd">Read the Living PRD</a>
         <a class="btn btn-secondary" href="#build-log">Weekly Build Log</a>
       </div>
@@ -163,7 +185,7 @@
     <section id="live-demo">
       <h2>Product Showcase (Prototype / Live App / 2-Min Video)</h2>
       <p>
-        <strong>Current Status:</strong> Build 3: live on Render (AI drafts a reply in my style)<br />
+        <strong>Current Status:</strong> Build 4: tested with 3 outside users; fixes live on Render since Nov 30<br />
         <strong>Live app:</strong> <a href="https://tms556-sandbox.onrender.com">https://tms556-sandbox.onrender.com</a><br />
         <strong>Demo:</strong> <a href="prototype/">Try the prototype</a>
       </p>
@@ -181,6 +203,46 @@
       </figure>
     </section>
 
+    <!-- BUILD 4 USER TESTING -->
+    <section id="user-testing">
+      <h2>Build 4: User Testing (Track B)</h2>
+      <p>Three outside testers tried Ghostwriter between Nov 28 and Nov 30. All three used the version <strong>before</strong> the fixes below, which went live when I deployed on Mon Nov 30 at about 8:14 AM.</p>
+      <p class="meta">What testers type and the drafts they get are masked in session replays, so these findings come from clicks and timing, not from what people wrote.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Tester</th><th>When</th><th>What happened</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Tester 1</td><td>Sat Nov 28, ~8:30 PM</td><td>Typed in the boxes and clicked "Draft reply" ~6 times (likely because loading was silent).</td></tr>
+            <tr><td>Tester 2</td><td>Sun Nov 29, morning</td><td>Opened the Product Page only and never reached the app.</td></tr>
+            <tr><td>Tester 3</td><td>Mon Nov 30, ~8:10 AM</td><td>Spent ~5 min typing style examples by hand; 2 drafts.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Fixes shipped</h3>
+      <ol>
+        <li><strong>Try an example button</strong> (app, commit 812d43d): fills the boxes with made-up sample texts so a new visitor can get a draft without typing.</li>
+        <li><strong>Style examples saved in the browser</strong> (app, commit 812d43d): your examples are remembered in this browser only, with a "Clear saved examples" link. Carly's text is never saved.</li>
+        <li><strong>Clear loading and friendly errors</strong> (app, commit 812d43d): the button says "Drafting…" with a note that the first try can take up to a minute, and errors are plain messages you can act on.</li>
+        <li><strong>Open the Live App button at the top of this page</strong> (Product Page, from Tester 2): the main button used to scroll down this page; now it opens the app.</li>
+      </ol>
+
+      <figure style="margin: 0 0 12px;">
+        <img src="images/before-empty-boxes.png"
+             alt="Before: the Ghostwriter app with empty text boxes and no example to start from"
+             style="display: block; width: 100%; max-width: 600px; height: auto; border: 1px solid var(--border); border-radius: 8px;" />
+        <figcaption class="meta">Before: empty boxes, so new visitors had to type everything themselves.</figcaption>
+      </figure>
+      <figure style="margin: 0 0 12px;">
+        <img src="images/after-try-example.png"
+             alt="After: the Ghostwriter app after clicking Try an example, with the boxes filled with made-up sample texts"
+             style="display: block; width: 100%; max-width: 600px; height: auto; border: 1px solid var(--border); border-radius: 8px;" />
+        <figcaption class="meta">After: "Try an example" fills in made-up sample texts in one click.</figcaption>
+      </figure>
+    </section>
+
     <!-- LIVING PRD (Updated every week!) -->
     <section id="prd">
       <h2>Living PRD (Product Requirements Document)</h2>
@@ -190,33 +252,38 @@
       <p><strong>Problem:</strong> Busy people often take 24–72+ hours to reply to texts. Slow replies hurt relationships and work, and the pile of unanswered texts adds stress and guilt that makes replying even harder.</p>
       <p><strong>Who is this for?</strong> Carly, a friend who is a very busy working professional as a consultant and a slow responder.</p>
       <p><strong>The painful "Before" workflow:</strong> A text arrives. Carly is busy, so it sits for 24–72 hours while more pile up. Replying starts to feel like a chore, and family, friends, and work contacts are left waiting.</p>
-      <p><strong>The "After" workflow with this product:</strong> A text arrives. Ghostwriter sorts it as Family, Friends, or Work/serious, drafts a reply in Carly's own style, and sends it within that bucket's reply window if it's confident enough. Anything it doesn't send stays unread in Messages, so unread means "this needs you."</p>
+      <p><strong>The "After" workflow with this product:</strong> A text arrives. Carly pastes it into Ghostwriter, which drafts a reply in Carly's own style. Carly copies the draft, edits it if needed, and sends it from Messages in seconds instead of letting it sit.</p>
 
       <h3>2. Scope & Explicit Non-Goals</h3>
       <ul>
         <li><strong>In Scope (Core Workflow):</strong>
           <ol>
-            <li>A new iMessage arrives.</li>
+            <li>A text arrives, and the user pastes it into Ghostwriter.</li>
             <li>The agent sorts it into Family, Friends, or Work/serious.</li>
             <li>It drafts a reply in the user's style for that bucket.</li>
-            <li>If its confidence meets the bucket's requirement, it sends the reply within that bucket's reply window.</li>
-            <li>If not, it saves the draft for the user to approve and leaves the message unread.</li>
+            <li>The user copies the draft, edits it if needed, and sends it themselves.</li>
           </ol>
         </li>
         <li><strong>Out of Scope #1:</strong> Group chats</li>
-        <li><strong>Out of Scope #2:</strong> Other messaging apps (WhatsApp, Android SMS)</li>
+        <li><strong>Out of Scope #2:</strong> Reading or sending messages inside messaging apps (PRD v4):
+          <ul>
+            <li><strong>iMessage:</strong> websites can't read iMessage.</li>
+            <li><strong>WhatsApp:</strong> its official API is for businesses only, and unofficial libraries break WhatsApp's rules and risk getting the account banned.</li>
+            <li><strong>Android SMS.</strong></li>
+          </ul>
+        </li>
         <li><strong>Out of Scope #3:</strong> Replying to scheduling messages (plans, times, dates)</li>
       </ul>
 
       <h3>3. How I'll Know It Works</h3>
       <ul>
         <li>Median reply time drops from 24–72 hours to within each bucket's reply window.</li>
-        <li>Under 5% of auto-sent messages are edited, unsent, or flagged as wrong.</li>
+        <li>At least 95% of drafts are sent as-is or with small edits. Nothing is auto-sent; the user copies and sends every reply.</li>
         <li>Under 10% of messages are put in the wrong bucket.</li>
       </ul>
 
       <h3>4. How It Works Under the Hood & Riskiest Assumption (Week 2+)</h3>
-      <p><strong>Riskiest Assumption:</strong> Ghostwriter's drafts won't sound like me, so I'd rewrite or skip them and it wouldn't save time. How Build 2 tests it: I pasted 3 made-up texts from Carly, and the AI drafted replies using 3 of my own texts as style examples. Result: 1 I'd send as-is, 1 needed a small edit (a different emoji), 1 was good. An encouraging early signal, but a small sample judged by me. Next: real texts with Carly, and checking what Apple allows for reading and sending iMessages before building on it.</p>
+      <p><strong>Riskiest Assumption:</strong> Ghostwriter's drafts won't sound like me, so I'd rewrite or skip them and it wouldn't save time. How Build 2 tests it: I pasted 3 made-up texts from Carly, and the AI drafted replies using 3 of my own texts as style examples. Result: 1 I'd send as-is, 1 needed a small edit (a different emoji), 1 was good. An encouraging early signal, but a small sample judged by me. Next: real texts with Carly. The Apple question is answered: websites can't read iMessage, so iMessage is now a non-goal (see Out of Scope #2) and users copy and send replies themselves.</p>
       <p><strong>Simple Architecture:</strong> Browser page (app/index.html) → backend on Render at <a href="https://tms556-sandbox.onrender.com">tms556-sandbox.onrender.com</a> (app/server.js, which reads the OpenRouter key from Render's environment settings) → OpenRouter (Claude Haiku 5.5) → draft shown on the page. The key never reaches the browser. PostHog runs in the page. For local development, the same server runs on localhost:3000 with <code>node --env-file=.env app/server.js</code> and reads the key from .env.</p>
 
       <h3>5. Unit Economics & Analytics Snapshot (Updated Weekly)</h3>
@@ -232,9 +299,9 @@
           <div class="meta">e.g. 181 tokens in, 16 out; runs with hidden reasoning tokens cost more. Monthly at 20 drafts a day: about $0.05 (cost per run × runs per day × 30).</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">User Evidence (Analytics from Build 3)</div>
+          <div class="stat-label">User Evidence (Analytics from Build 4)</div>
           <div class="stat-value">Pageviews, clicks, replays</div>
-          <div class="meta">PostHog runs on the Product Page and on the live app, verified on Nov 19. No outside users yet.</div>
+          <div class="meta">PostHog runs on the Product Page and on the live app, verified on Nov 19. Build 4: 3 outside testers, Nov 28–30. Inputs and drafts are masked in replays, so findings come from clicks and timing.</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">Sponsor Call (Week 6)</div>
@@ -265,7 +332,13 @@
         <li><strong>Analytics:</strong> PostHog and session replay verified on the live site on Nov 19. As of Nov 21 (commit 5238389), both the pasted texts and the drafted reply are hidden in replays.</li>
         <li><strong>Hosting cost:</strong> $0.</li>
       </ul>
-      <p><strong>Next (Build 4):</strong> Ghostwriter will remember your style examples so you don't have to paste them every time.</p>
+
+      <h3>7. What Testing Changed (PRD v4, Build 4)</h3>
+      <ul>
+        <li><strong>What testing changed:</strong> Empty boxes and silent loading cost testers time and clicks (Testers 1 and 3), so the app now has a Try an example button, saves style examples in the browser, and shows clear loading and friendly errors. The Product Page didn't lead Tester 2 to the app, so the top button now opens the live app. Remembering style examples, the old "Next" for Build 4, is shipped. Details: <a href="#user-testing">Build 4 user testing</a>.</li>
+        <li><strong>Non-goals added:</strong> iMessage and WhatsApp (see Out of Scope #2). Ghostwriter drafts text replies you copy and send yourself.</li>
+        <li><strong>Next:</strong> Rename "Carly's text" so the app makes sense to strangers.</li>
+      </ul>
     </section>
 
     <!-- WEEKLY BUILD LOG (Updated at least twice a week via Git commits) -->
@@ -308,12 +381,13 @@
       </div>
 
       <div class="log-entry">
-        <h3>Build 4 · Test.py: Choose Track A or Track B (Due Nov 30)</h3>
+        <h3>Build 4 · User Testing, Track B (Due Nov 30)</h3>
         <ul>
-          <li><strong>Chosen track:</strong> [A: 10-case domain eval and one outside target-user review; OR B: 3–5 outside users and replay findings]</li>
-          <li><strong>Results and improvements:</strong> [Before/after evidence; for Track B, fixes to the top three friction points]</li>
-          <li><strong>PRD v4 changes:</strong> [What the evidence changed]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>Chosen track:</strong> B: 3 outside users and replay findings.</li>
+          <li><strong>Results and improvements:</strong> Tester 1 clicked "Draft reply" ~6 times (likely silent loading). Tester 2 opened the Product Page only and never reached the app. Tester 3 spent ~5 min typing style examples by hand. All three used the version before the fixes. Fixes: Try an example button, style examples saved in the browser, and clear loading and friendly errors (commit 812d43d, deployed Mon Nov 30 ~8:14 AM), plus an Open the Live App button at the top of this page. Before/after screenshots: <a href="#user-testing">Build 4 user testing</a>.</li>
+          <li><strong>What broke / changed in PRD:</strong> Tester 2 never reached the app from the Product Page. PRD v4 adds iMessage and WhatsApp as non-goals, and Ghostwriter now drafts text replies you copy and send yourself.</li>
+          <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 (OpenRouter shows $0.00 for the whole month, 24 requests) · Render: $0 (free plan) · Claude Code: Claude Pro plan; ~$0.74 estimated for the Nov 30 session (Nov 29 session not recorded) · Hours: Sun ~1 · Mon ~2 · Total ≈ 3 (my estimate)</li>
+          <li><strong>What's next:</strong> Rename "Carly's text" so the app makes sense to strangers.</li>
         </ul>
       </div>
 

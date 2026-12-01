@@ -97,7 +97,7 @@ Most serious first. The original findings 1 (the `null` crash), 2 (the rate-limi
 
 ## What I fixed
 
-Fixed **after** this audit. Fixes 1, 2 and 5 are in `app/server.js`, fix 3 is in `app/index.html`, and fix 4 was done in OpenRouter and Render. Fixes 1–4 are deployed and verified on the live site. Fix 5 is tested locally and not yet deployed:
+Fixed **after** this audit. Fixes 1, 2 and 5 are in `app/server.js`, fix 3 is in `app/index.html`, and fix 4 was done in OpenRouter and Render. All five are deployed and verified on the live site:
 
 1. **One request could crash the live server (was high).** Sending the JSON body `null` to `/api/draft` crashed Node: `JSON.parse("null")` gives `null`, and the handler then read `input.incoming` from it. The handler is `async`, so the error was an unhandled rejection, which ended the process. Render would restart the server, but anyone could repeat this with one curl command and keep the site down. The rate limit didn't help: one request per restart was enough, and the IP could be faked anyway (fix 2). Other bodies that aren't objects (`[]`, `"str"`, `1`) did not crash it. Only `null` did.
    - **Fix:** after parsing, any body that is not a plain JSON object (`null`, arrays, strings, numbers, booleans) gets a 400, "Request must be a JSON object.", before any field is read. The whole `/api/draft` handler is also wrapped in a `try/catch`, so an unexpected error is logged and returns a 500 instead of stopping the server.
@@ -139,6 +139,12 @@ Unchanged by these fixes, retested: an evil `Origin` still gets 403, non-JSON ge
      - 12 requests, allowed `Origin`, body `{}`, same IP: **10 × 400, then 2 × 429**.
      - `GET /`: 200.
    - Also changed: the "no text" 400 message is now "Paste the text you got first." to match the page's "The text you got" label.
+   - **Verified live, Dec 1, after deploying `b0f1b14`:**
+     - No `Origin`: **403**.
+     - `Origin: https://tms556-sandbox.onrender.com`, body `{}`: **400** "Paste the text you got first."
+     - `Origin: https://evil.example`: **403**.
+     - 12-request loop with my `Origin` and an invalid body: **7 × 400, then 429**. The 3 test requests just before it fell in the same minute and counted toward the 10/min, so the limit kicked in after 10 requests in total, as expected.
+     - Every request was refused before reaching OpenRouter, so no credit was spent.
 
 Fixed **before** this audit (already in git history):
 - `512c867`: rate limit of 10 requests/min per IP on `POST /api/draft`, returning 429 after that. Verified live: 30 calls → 10 × 400, then 20 × 429.

@@ -28,7 +28,7 @@
 
 ## 4. Project Structure
 - `app/server.js`: **backend.** A small Node server on your laptop (localhost:3000). It serves `app/index.html`, reads `OPENROUTER_API_KEY` from `.env`, and calls OpenRouter (Claude Haiku 5.5) to draft a reply. It is the only code that sees the key.
-- `app/index.html`: **browser.** The Build 2 page: paste a text from Carly and 3 of your own texts, and it asks the backend (`/api/draft`) for a draft. PostHog runs here.
+- `app/index.html`: **browser.** The Build 2 page: paste a text from Sam and 3 of your own texts, and it asks the backend (`/api/draft`) for a draft. PostHog runs here.
 - `prototype/`: **browser.** The Build 1 rule-based prototype (no AI, no backend). `docs/prototype/` is the copy that GitHub Pages serves.
 - `docs/`: **browser.** The Product Page (`docs/index.html`: living PRD + build log) and its images, published with GitHub Pages. PostHog runs here.
 - `.env`: your real secrets (`OPENROUTER_API_KEY`), read only by the backend. Never committed.

@@ -27,7 +27,7 @@ if (!API_KEY || API_KEY.includes("replace-with-your-key")) {
 
 const PAGE = path.join(__dirname, "index.html");
 
-// Turn Carly's text + my example texts into instructions for the model.
+// Turn Sam's text + my example texts into instructions for the model.
 function buildMessages(incoming, examples) {
   const exampleList = examples.map((t, i) => `${i + 1}. ${t}`).join("\n");
   return [
@@ -42,8 +42,8 @@ function buildMessages(incoming, examples) {
       role: "user",
       content:
         `Here are some texts I've sent before, to show how I write:\n${exampleList}\n\n` +
-        `My friend Carly just texted me:\n${incoming}\n\n` +
-        "Write my reply to Carly.",
+        `My friend Sam just texted me:\n${incoming}\n\n` +
+        "Write my reply to Sam.",
     },
   ];
 }
@@ -153,7 +153,7 @@ const server = http.createServer(async (req, res) => {
       const examples = Array.isArray(input.examples)
         ? input.examples.filter(t => typeof t === "string" && t.trim()).map(t => t.trim())
         : [];
-      if (!incoming) return send(res, 400, { error: "Paste Carly's text first." });
+      if (!incoming) return send(res, 400, { error: "Paste Sam's text first." });
       if (examples.length < 3 || examples.length > 5) {
         return send(res, 400, { error: "Add 3 to 5 of your own texts as style examples." });
       }

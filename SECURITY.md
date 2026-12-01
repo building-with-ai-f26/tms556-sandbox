@@ -1,6 +1,6 @@
 # Security audit
 
-Ghostwriter, Build 3. Audited on Nov 19, 2026, at commit `512c867`. Updated Nov 21, 2026.
+Ghostwriter, Build 3. Audited on Nov 19, 2026, at commit `512c867`. Updated Nov 21 and Dec 1, 2026.
 Live app: https://tms556-sandbox.onrender.com
 
 The audit itself changed no code. Afterwards, the two most serious findings (the `null` crash and the rate-limit bypass) were fixed in `app/server.js`. See **What I fixed**.
@@ -63,16 +63,16 @@ So the main things worth protecting are the **OpenRouter key and its credit**, k
 | `Origin: https://evil.example` (JSON and `text/plain`) | 403. Another website can't use a visitor's browser to call the API. |
 | `Origin: null` (sandboxed iframe) | 403 |
 | CORS preflight from evil origin | 404, and no `Access-Control-Allow-Origin` header is ever sent |
-| **No `Origin` header at all** (curl, a script on someone else's server) | **200.** The Origin check only stops browsers. |
+| **No `Origin` header at all** (curl, a script on someone else's server) | **200.** The Origin check only stops browsers. *Fixed Dec 1: now 403.* |
 | Blocked evil-origin requests | Still count toward that IP's 10/min. A malicious page could use up a real visitor's quota, but it can't spend credit. |
 | `GET /../.env`, `GET /app/server.js` | 404 |
 | Security headers on `/` (CSP, X-Frame-Options, etc.) | None set |
 
 ## What I found
 
-Most serious first. The original findings 1 (the `null` crash), 2 (the rate-limit bypass) and 3 (the drafted reply showing in session replays) are fixed and have moved to **What I fixed**. These are the findings that remain:
+Most serious first. The original findings 1 (the `null` crash), 2 (the rate-limit bypass) and 3 (the drafted reply showing in session replays) are fixed and have moved to **What I fixed**. Finding 6 (the live key shared in an AI chat) was fixed on Dec 1 and has also moved there (fix 4). These are the findings that remain:
 
-1. **Anyone can use the API from a script, not just my page (medium, by design).** The Origin check blocks other websites running in a visitor's browser, but requests with no `Origin` header (curl, Python, a server) are allowed. This makes `/api/draft` a free, anonymous Claude Haiku endpoint for anyone who finds it, at 10 requests per minute per IP. Someone with many IPs can go faster. Replies are limited to 200 tokens. The real backstop is the **$2 credit limit**. Each maximum-size request costs about $0.0006 (≈5,000 tokens in at $0.10/M + 200 out at $0.50/M), so $2 lasts about 3,300 abusive requests. After that, the app stops working for real users until I add credit, but no more than $2 can be spent. This is normal for an app with no sign-in, so it is a known limit rather than a bug.
+1. **Anyone can use the API from a script that fakes the `Origin` header (medium, by design).** Since Dec 1, `POST /api/draft` refuses with 403 any request whose `Origin` header is missing or not on the allowlist (my Render URL and localhost), so plain curl, Python or server requests with no `Origin` are refused (see fix 5). This only raises the bar: a determined script can still send `Origin: https://tms556-sandbox.onrender.com` itself and get through, which makes `/api/draft` a free, anonymous Claude Haiku endpoint for anyone who does that, at 10 requests per minute per IP. Someone with many IPs can go faster. Replies are limited to 200 tokens. The **rate limit and the $2 credit limit** remain the real backstop. Each maximum-size request costs about $0.0006 (≈5,000 tokens in at $0.10/M + 200 out at $0.50/M), so $2 lasts about 3,300 abusive requests. After that, the app stops working for real users until I add credit, but no more than $2 can be spent. This is normal for an app with no sign-in, so it is a known limit rather than a bug.
 
 2. **Prompt injection works, but the damage is small (low).** Visitor text goes into the prompt word for word, so a visitor can tell the model to ignore its instructions, reveal the system prompt, or do some other task. This is low risk here because:
    - the system prompt holds no secrets;
@@ -93,13 +93,11 @@ Most serious first. The original findings 1 (the `null` crash), 2 (the rate-limi
    - Bodies that are too large get a cut connection instead of a clear 400.
    - `npm audit` can't run in the repo itself because there is no lockfile.
 
-6. **The live key was shared in an AI chat (accepted risk).** The live OpenRouter key was pasted into a private AI chat. I chose to keep using it rather than rotate it. The risk is that the chat history leaks or is kept by the provider. The **$2 limit with auto top-up off** caps the most anyone could spend with it.
-
-**Things that are fine:** no secrets in the repo or its history, the key never reaches the browser, `.env` is ignored, no dependencies (0 vulnerabilities), no path traversal, other websites are blocked by the Origin check, no XSS from model output, and the AI agent has no access to production.
+**Things that are fine:** no secrets in the repo or its history, the key never reaches the browser, `.env` is ignored, no dependencies (0 vulnerabilities), no path traversal, other websites and scripts without an allowed `Origin` are blocked by the Origin check, no XSS from model output, and the AI agent has no access to production.
 
 ## What I fixed
 
-Fixed **after** this audit. Fixes 1 and 2 are in `app/server.js`, and fix 3 is in `app/index.html`. All three are deployed and verified on the live site:
+Fixed **after** this audit. Fixes 1, 2 and 5 are in `app/server.js`, fix 3 is in `app/index.html`, and fix 4 was done in OpenRouter and Render. Fixes 1–4 are deployed and verified on the live site. Fix 5 is tested locally and not yet deployed:
 
 1. **One request could crash the live server (was high).** Sending the JSON body `null` to `/api/draft` crashed Node: `JSON.parse("null")` gives `null`, and the handler then read `input.incoming` from it. The handler is `async`, so the error was an unhandled rejection, which ended the process. Render would restart the server, but anyone could repeat this with one curl command and keep the site down. The rate limit didn't help: one request per restart was enough, and the IP could be faked anyway (fix 2). Other bodies that aren't objects (`[]`, `"str"`, `1`) did not crash it. Only `null` did.
    - **Fix:** after parsing, any body that is not a plain JSON object (`null`, arrays, strings, numbers, booleans) gets a 400, "Request must be a JSON object.", before any field is read. The whole `/api/draft` handler is also wrapped in a `try/catch`, so an unexpected error is logged and returns a 500 instead of stopping the server.
@@ -125,6 +123,23 @@ Fixed **after** this audit. Fixes 1 and 2 are in `app/server.js`, and fix 3 is i
 
 Unchanged by these fixes, retested: an evil `Origin` still gets 403, non-JSON gets 400, and 6 examples gets 400. Every allowed request in the retest went to a stub, and OpenRouter was never contacted.
 
+4. **The live key had been shared in an AI chat (was an accepted risk, old finding 6).** The live OpenRouter key was pasted into a private AI chat, and I had chosen to keep using it. The risk was that the chat history leaks or is kept by the provider.
+   - **Fix, Dec 1:** I rotated the key. The new key has a **$2 credit limit** and **auto top-up is off**. The old key was **deleted** in OpenRouter, so the copy in the chat no longer works. The new live key is set only in Render's environment settings. The `.env` on my laptop uses a separate key (`ghostwriter-build2`).
+   - **Verified live, Dec 1 at 7:33 AM:** a real draft on the live site worked with the new key.
+
+5. **Scripts with no `Origin` header could call the API (part of finding 1).** The Origin check only refused a request when it had an `Origin` that wasn't on the allowlist. Requests with no `Origin` at all (curl, Python, a server) got through, because browsers always send `Origin` but scripts don't have to.
+   - **Fix, Dec 1:** `POST /api/draft` now returns 403 "Origin not allowed." when the `Origin` header is **missing** or not on the allowlist (`RENDER_EXTERNAL_URL`, `http://localhost:PORT`, `http://127.0.0.1:PORT`). The rate limit still runs first, so refused requests still count toward that IP's 10/min. My own page is unaffected, because browsers send `Origin` on every POST.
+   - **Limit:** a script can fake the `Origin` header, so this stops casual scripts, not a determined attacker. The rate limit and the $2 credit limit remain the backstop (finding 1).
+   - **Retest (local, port 3100, fake key `sk-or-fake`):**
+     - No `Origin`, valid body: **403**.
+     - `Origin: http://localhost:3100` or `http://127.0.0.1:3100`, body `{}`: **400** ("Paste the text you got first."), so allowed origins get through.
+     - `Origin: https://evil.example`, `Origin: null`, and `Origin: http://localhost:3000` (wrong port): **403** each.
+     - `Origin: http://localhost:3100`, valid body: passed the check and reached OpenRouter, which rejected the fake key (**502**, OpenRouter 401). No credit can be spent with a fake key.
+     - 12 requests, no `Origin`, same IP: **10 × 403, then 2 × 429**.
+     - 12 requests, allowed `Origin`, body `{}`, same IP: **10 × 400, then 2 × 429**.
+     - `GET /`: 200.
+   - Also changed: the "no text" 400 message is now "Paste the text you got first." to match the page's "The text you got" label.
+
 Fixed **before** this audit (already in git history):
 - `512c867`: rate limit of 10 requests/min per IP on `POST /api/draft`, returning 429 after that. Verified live: 30 calls → 10 × 400, then 20 × 429.
 - `094f0c2`: Origin allowlist (only my Render URL and localhost), so other websites can't call the API from a visitor's browser.
@@ -137,6 +152,5 @@ In priority order:
 1. **Cap the size of the rate-limit map** (e.g. stop accepting new IPs, or clear it, past a fixed number of entries) to protect against floods from many IPs. Even with the rate limit working, a determined attacker with many IPs can still use up the $2, so keep the credit limit as the real cap.
 2. **Send a generic error to the browser** (e.g. "Couldn't draft a reply, try again") and keep the OpenRouter details in the server log only.
 3. **Add basic security headers** to responses.
-4. **Rotate the OpenRouter key** if the AI chat it was pasted into is ever shared or exposed, or before raising the $2 limit. Until then, this is an accepted risk.
-5. **Commit a `package-lock.json`** so `npm audit` runs in the repo itself.
-6. **Known limit, by design:** with no sign-in, anyone can call `/api/draft` from a script. If the app grows past a class demo, add sign-in or a per-user token. Until then the $2 cap with auto top-up off is the safety net.
+4. **Commit a `package-lock.json`** so `npm audit` runs in the repo itself.
+5. **Known limit, by design:** with no sign-in, a script can still call `/api/draft` by faking an allowed `Origin` header (a missing `Origin` is now refused). If the app grows past a class demo, add sign-in or a per-user token. Until then the rate limit and the $2 cap with auto top-up off are the safety net.

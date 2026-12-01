@@ -136,8 +136,11 @@ const server = http.createServer(async (req, res) => {
         return send(res, 429, { error: "Too many requests. Try again in a minute." });
       }
 
+      // Refuse unless the request comes from my own page (Render URL or localhost).
+      // A missing Origin (curl, scripts) is refused too. A script can still fake
+      // this header, so the rate limit and the $2 cap remain the real backstop.
       const origin = req.headers.origin;
-      if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      if (!origin || !ALLOWED_ORIGINS.has(origin)) {
         return send(res, 403, { error: "Origin not allowed." });
       }
 
@@ -153,7 +156,7 @@ const server = http.createServer(async (req, res) => {
       const examples = Array.isArray(input.examples)
         ? input.examples.filter(t => typeof t === "string" && t.trim()).map(t => t.trim())
         : [];
-      if (!incoming) return send(res, 400, { error: "Paste Sam's text first." });
+      if (!incoming) return send(res, 400, { error: "Paste the text you got first." });
       if (examples.length < 3 || examples.length > 5) {
         return send(res, 400, { error: "Add 3 to 5 of your own texts as style examples." });
       }

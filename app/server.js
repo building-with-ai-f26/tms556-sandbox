@@ -27,6 +27,20 @@ if (!API_KEY || API_KEY.includes("replace-with-your-key")) {
 
 const PAGE = path.join(__dirname, "index.html");
 
+// ---- Send rules (same as the Build 1 prototype) ----
+// Auto-send only if confidence meets the bucket's bar. Decided here in code,
+// never by the AI.
+const BUCKETS = {
+  "Family":       { threshold: 70, window: "1 hour" },
+  "Friends":      { threshold: 50, window: "4 hours" },
+  "Work/serious": { threshold: 90, window: "30 minutes" },
+};
+const SAFE_BUCKET = "Work/serious"; // used when the AI's answer can't be trusted: highest bar
+
+// Scheduling texts are out of scope and always need the user.
+// Backstop from Build 1: if the AI misses one, this pattern can still catch it.
+const SCHEDULING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|next week|this weekend|are you free|you free|what time|reschedule|calendar|schedule)\b|\b\d{1,2}(:\d{2})?\s?(am|pm)\b|\bat \d{1,2}\b/i;
+
 // Turn Sam's text + my example texts into instructions for the model.
 function buildMessages(incoming, examples) {
   const exampleList = examples.map((t, i) => `${i + 1}. ${t}`).join("\n");
@@ -34,18 +48,92 @@ function buildMessages(incoming, examples) {
     {
       role: "system",
       content:
-        "You write text-message replies on behalf of the user, in the user's own style. " +
-        "Match their length, punctuation, capitalization, slang and emoji habits as shown in their examples. " +
-        "Reply with only the text message itself: no quotes, no explanation, no options.",
+        "You help the user answer text messages. For each incoming text you sort it, rate your confidence, " +
+        "and write a reply on behalf of the user, in the user's own style.\n\n" +
+        "Answer with ONLY one JSON object, no other text, no code fences, in exactly this shape:\n" +
+        '{"bucket": "Family" | "Friends" | "Work/serious", "confidence": 0-100, "reason": "one short line", ' +
+        '"scheduling": true | false, "draft": "the reply text"}\n\n' +
+        "bucket: Family = parents, siblings, relatives, family news and affection. " +
+        "Friends = casual chat, jokes, memes, social catch-ups. " +
+        "Work/serious = work, money, health, legal, urgent or sensitive topics, or anything unclear.\n" +
+        "confidence: how sure you are that the bucket is right AND that the draft could be sent as-is " +
+        "without the user checking it. Lower it if the reply needs facts you don't know.\n" +
+        "reason: one short line explaining the bucket and confidence, 15 words at most.\n" +
+        "scheduling: true if the text asks to plan, confirm or change a time, date or meetup.\n" +
+        "draft: match the user's length, punctuation, capitalization, slang and emoji habits as shown in " +
+        "their examples. Write a single reply. Only the text message itself: no quotes, no explanation, no options.",
     },
     {
       role: "user",
       content:
         `Here are some texts I've sent before, to show how I write:\n${exampleList}\n\n` +
-        `My friend Sam just texted me:\n${incoming}\n\n` +
-        "Write my reply to Sam.",
+        // Don't say who sent it: the sender (Mom, a friend, a boss) is part of what the model sorts.
+        `I just got this text:\n${incoming}\n\n` +
+        "Sort it and write my reply, as the JSON object.",
     },
   ];
+}
+
+// Read the model's answer. Never throws: if the JSON is missing or broken,
+// it falls back to the safest rules (Work/serious, confidence 0) and keeps
+// whatever draft text it can recover.
+function parseAnalysis(content) {
+  const text = typeof content === "string" ? content.trim() : "";
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+
+  let obj = null;
+  if (start !== -1 && end > start) {
+    try { obj = JSON.parse(text.slice(start, end + 1)); } catch {}
+  }
+
+  if (obj && typeof obj === "object" && typeof obj.draft === "string" && obj.draft.trim()) {
+    const bucket = Object.keys(BUCKETS).find(
+      b => typeof obj.bucket === "string" && b.toLowerCase() === obj.bucket.trim().toLowerCase()
+    );
+    const conf = Number(obj.confidence);
+    return {
+      bucket: bucket || SAFE_BUCKET,
+      // An unknown bucket means the confidence is about nothing we use: drop it to 0.
+      confidence: bucket && Number.isFinite(conf) ? Math.max(0, Math.min(100, Math.round(conf))) : 0,
+      reason: typeof obj.reason === "string" ? obj.reason.trim().split("\n")[0].slice(0, 200) : "",
+      scheduling: obj.scheduling === true,
+      draft: obj.draft.trim(),
+      fallback: !bucket,
+    };
+  }
+
+  // Fallback: try to rescue a draft from broken JSON, or use plain text as the draft.
+  let draft = "";
+  const m = text.match(/"draft"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+  if (m) {
+    try { draft = JSON.parse(`"${m[1]}"`).trim(); } catch {}
+  } else if (start === -1) {
+    draft = text;
+  }
+  return {
+    bucket: SAFE_BUCKET,
+    confidence: 0,
+    reason: "Couldn't read the AI's analysis, so the safest rules apply.",
+    scheduling: false,
+    draft,
+    fallback: true,
+  };
+}
+
+// Send, save, or hand to the user? Pure code, using the Build 1 rules.
+function decide(bucket, confidence, scheduling) {
+  const rule = BUCKETS[bucket] || BUCKETS[SAFE_BUCKET];
+  if (scheduling) {
+    return { status: "needs_you", label: "Needs you",
+             why: "Looks like a scheduling message (out of scope), so it always needs you." };
+  }
+  if (confidence >= rule.threshold) {
+    return { status: "auto", label: `Would auto-send within ${rule.window}`,
+             why: `Confidence ${confidence}% meets the ${rule.threshold}% bar for ${bucket}.` };
+  }
+  return { status: "draft", label: "Saved as draft",
+           why: `Confidence ${confidence}% is below the ${rule.threshold}% bar for ${bucket}.` };
 }
 
 async function draftReply(incoming, examples) {
@@ -55,16 +143,38 @@ async function draftReply(incoming, examples) {
       Authorization: `Bearer ${API_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ model: MODEL, messages: buildMessages(incoming, examples), max_tokens: 200 }),
+    // 600 tokens: room for the JSON fields plus a normal-length text reply, with headroom
+    // (400 cut off "hey, call me when you can" in testing).
+    body: JSON.stringify({ model: MODEL, messages: buildMessages(incoming, examples), max_tokens: 600 }),
     signal: AbortSignal.timeout(30000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`OpenRouter error ${res.status}: ${data.error?.message || "unknown error"}`);
   }
-  const draft = data.choices?.[0]?.message?.content?.trim();
-  if (!draft) throw new Error("OpenRouter returned an empty reply.");
-  return { draft, model: data.model || MODEL, usage: data.usage || null };
+  const choice = data.choices?.[0];
+  const a = parseAnalysis(choice?.message?.content);
+  if (!a.draft) {
+    // finish_reason "length" means the token cap cut the answer off.
+    throw new Error(`OpenRouter returned no usable draft (finish_reason: ${choice?.finish_reason ?? "?"}, ` +
+                    `${data.usage?.completion_tokens ?? "?"} out tokens).`);
+  }
+  if (a.fallback) console.warn("Could not read the AI's JSON; using Work/serious fallback.");
+
+  // Scheduling if the AI says so OR the Build 1 pattern matches.
+  const scheduling = a.scheduling || SCHEDULING.test(incoming);
+  return {
+    draft: a.draft,
+    bucket: a.bucket,
+    confidence: a.confidence,
+    reason: a.reason,
+    scheduling,
+    fallback: a.fallback,
+    rule: BUCKETS[a.bucket],
+    decision: decide(a.bucket, a.confidence, scheduling),
+    model: data.model || MODEL,
+    usage: data.usage || null,
+  };
 }
 
 // Read the JSON body the browser sent (capped at 20 KB).
@@ -163,7 +273,9 @@ const server = http.createServer(async (req, res) => {
 
       try {
         const result = await draftReply(incoming, examples);
-        console.log(`Drafted reply (${result.usage?.prompt_tokens ?? "?"} in / ${result.usage?.completion_tokens ?? "?"} out tokens)`);
+        console.log(`Drafted reply: ${result.bucket} ${result.confidence}% -> ${result.decision.status} ` +
+                    `(${result.usage?.prompt_tokens ?? "?"} in / ${result.usage?.completion_tokens ?? "?"} out tokens, ` +
+                    `${result.usage?.completion_tokens_details?.reasoning_tokens ?? 0} of them reasoning)`);
         return send(res, 200, result);
       } catch (e) {
         console.error(e.message);
@@ -179,6 +291,12 @@ const server = http.createServer(async (req, res) => {
   send(res, 404, { error: "Not found" });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Ghostwriter running at http://localhost:${PORT}  (model: ${MODEL})`);
-});
+// Start the server only when run directly (node app/server.js or npm start).
+// When a test script require()s this file, it just gets the helpers below.
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    console.log(`Ghostwriter running at http://localhost:${PORT}  (model: ${MODEL})`);
+  });
+}
+
+module.exports = { parseAnalysis, decide, SCHEDULING, BUCKETS };

@@ -169,9 +169,10 @@ async function draftReply(incoming, examples, busy) {
       Authorization: `Bearer ${API_KEY}`,
       "Content-Type": "application/json",
     },
-    // 600 tokens: room for the JSON fields plus a normal-length text reply, with headroom
-    // (400 cut off "hey, call me when you can" in testing).
-    body: JSON.stringify({ model: MODEL, messages: buildMessages(incoming, examples), max_tokens: 600 }),
+    // 1000 tokens: the cap covers hidden reasoning too, not just the JSON answer (~80 tokens).
+    // 400 cut off "hey, call me when you can" in testing; a live draft used 583 of 600
+    // (499 of them reasoning), so 1000 leaves real headroom.
+    body: JSON.stringify({ model: MODEL, messages: buildMessages(incoming, examples), max_tokens: 1000 }),
     signal: AbortSignal.timeout(30000),
   });
   const data = await res.json().catch(() => ({}));

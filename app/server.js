@@ -37,6 +37,27 @@ const BUCKETS = {
 };
 const SAFE_BUCKET = "Work/serious"; // used when the AI's answer can't be trusted: highest bar
 
+// ---- Busy dial (0-100, 50 = normal) ----
+// Every full 10 points above 50 lowers each bar by 5 (busier = send more);
+// every full 10 below 50 raises it by 5. Work/serious never drops below 85.
+const BUSY_DEFAULT = 50;
+const WORK_FLOOR = 85;
+
+// Returns the dial value, 50 if the field is missing, or null if it's invalid.
+function readBusy(input) {
+  if (!("busy" in input)) return BUSY_DEFAULT;
+  const b = input.busy;
+  return typeof b === "number" && Number.isFinite(b) && b >= 0 && b <= 100 ? b : null;
+}
+
+function adjustedThreshold(bucket, busy = BUSY_DEFAULT) {
+  const base = (BUCKETS[bucket] || BUCKETS[SAFE_BUCKET]).threshold;
+  const steps = Math.trunc((busy - BUSY_DEFAULT) / 10); // whole steps only: 55 and 45 change nothing
+  let t = base - 5 * steps;
+  if (bucket === "Work/serious") t = Math.max(WORK_FLOOR, t);
+  return Math.max(0, Math.min(100, t));
+}
+
 // Scheduling texts are out of scope and always need the user.
 // Backstop from Build 1: if the AI misses one, this pattern can still catch it.
 const SCHEDULING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|next week|this weekend|are you free|you free|what time|reschedule|calendar|schedule)\b|\b\d{1,2}(:\d{2})?\s?(am|pm)\b|\bat \d{1,2}\b/i;
@@ -58,7 +79,9 @@ function buildMessages(incoming, examples) {
         "Work/serious = work, money, health, legal, urgent or sensitive topics, or anything unclear.\n" +
         "confidence: how sure you are that the bucket is right AND that the draft could be sent as-is " +
         "without the user checking it. Lower it if the reply needs facts you don't know.\n" +
-        "reason: one short line explaining the bucket and confidence, 15 words at most.\n" +
+        "reason: one short line explaining the bucket and confidence, 15 words at most. " +
+        "Talk to the user directly with \"you\" and \"your\" (e.g. \"Your mom sharing good news\"), " +
+        "never \"the user\".\n" +
         "scheduling: true if the text asks to plan, confirm or change a time, date or meetup.\n" +
         "draft: match the user's length, punctuation, capitalization, slang and emoji habits as shown in " +
         "their examples. Write a single reply. Only the text message itself: no quotes, no explanation, no options.",
@@ -121,22 +144,25 @@ function parseAnalysis(content) {
   };
 }
 
-// Send, save, or hand to the user? Pure code, using the Build 1 rules.
-function decide(bucket, confidence, scheduling) {
+// Send, save, or hand to the user? Pure code, using the Build 1 rules
+// with the bar adjusted by the busy dial.
+function decide(bucket, confidence, scheduling, busy = BUSY_DEFAULT) {
   const rule = BUCKETS[bucket] || BUCKETS[SAFE_BUCKET];
+  const bar = adjustedThreshold(bucket, busy);
+  const note = bar === rule.threshold ? "" : ` (normally ${rule.threshold}%, busy ${busy}%)`;
   if (scheduling) {
     return { status: "needs_you", label: "Needs you",
              why: "Looks like a scheduling message (out of scope), so it always needs you." };
   }
-  if (confidence >= rule.threshold) {
+  if (confidence >= bar) {
     return { status: "auto", label: `Would auto-send within ${rule.window}`,
-             why: `Confidence ${confidence}% meets the ${rule.threshold}% bar for ${bucket}.` };
+             why: `Confidence ${confidence}% meets the ${bar}% bar for ${bucket}${note}.` };
   }
   return { status: "draft", label: "Saved as draft",
-           why: `Confidence ${confidence}% is below the ${rule.threshold}% bar for ${bucket}.` };
+           why: `Confidence ${confidence}% is below the ${bar}% bar for ${bucket}${note}.` };
 }
 
-async function draftReply(incoming, examples) {
+async function draftReply(incoming, examples, busy) {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -170,8 +196,14 @@ async function draftReply(incoming, examples) {
     reason: a.reason,
     scheduling,
     fallback: a.fallback,
-    rule: BUCKETS[a.bucket],
-    decision: decide(a.bucket, a.confidence, scheduling),
+    // threshold = the bar actually used (after the busy dial); base = the normal bar.
+    rule: {
+      threshold: adjustedThreshold(a.bucket, busy),
+      base: BUCKETS[a.bucket].threshold,
+      window: BUCKETS[a.bucket].window,
+      busy,
+    },
+    decision: decide(a.bucket, a.confidence, scheduling, busy),
     model: data.model || MODEL,
     usage: data.usage || null,
   };
@@ -270,10 +302,12 @@ const server = http.createServer(async (req, res) => {
       if (examples.length < 3 || examples.length > 5) {
         return send(res, 400, { error: "Add 3 to 5 of your own texts as style examples." });
       }
+      const busy = readBusy(input);
+      if (busy === null) return send(res, 400, { error: "Busy dial must be a number from 0 to 100." });
 
       try {
-        const result = await draftReply(incoming, examples);
-        console.log(`Drafted reply: ${result.bucket} ${result.confidence}% -> ${result.decision.status} ` +
+        const result = await draftReply(incoming, examples, busy);
+        console.log(`Drafted reply: ${result.bucket} ${result.confidence}% (bar ${result.rule.threshold}%, busy ${busy}) -> ${result.decision.status} ` +
                     `(${result.usage?.prompt_tokens ?? "?"} in / ${result.usage?.completion_tokens ?? "?"} out tokens, ` +
                     `${result.usage?.completion_tokens_details?.reasoning_tokens ?? 0} of them reasoning)`);
         return send(res, 200, result);
@@ -299,4 +333,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseAnalysis, decide, SCHEDULING, BUCKETS };
+module.exports = { parseAnalysis, decide, adjustedThreshold, readBusy, SCHEDULING, BUCKETS };

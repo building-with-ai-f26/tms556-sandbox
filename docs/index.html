@@ -185,10 +185,12 @@
     <section id="live-demo">
       <h2>Product Showcase (Prototype / Live App / 2-Min Video)</h2>
       <p>
-        <strong>Current Status:</strong> Build 4: tested with 3 outside users; fixes live on Render since Nov 30<br />
+        <strong>Current Status:</strong> Build 5, live on Render (commit ad0b7da): a phone-style chat that sorts each text into a bucket, rates its confidence and has a busy dial<br />
         <strong>Live app:</strong> <a href="https://tms556-sandbox.onrender.com">https://tms556-sandbox.onrender.com</a><br />
         <strong>Demo:</strong> <a href="prototype/">Try the prototype</a>
       </p>
+      <p><strong>2-minute video:</strong> [TODO: embed the 2-minute video here]</p>
+      <p><strong>Build 5 screenshots:</strong> [TODO: add new screenshots of the phone-style chat, the busy dial and the result card]</p>
       <figure style="margin: 0 0 12px;">
         <img src="images/build2-working-slice.png"
              alt="Ghostwriter Build 2 working slice on localhost: a pasted text from Sam and 3 of my own texts, with a reply drafted in my style by Claude Haiku 5.5"
@@ -259,10 +261,24 @@
         <li><strong>In Scope (Core Workflow):</strong>
           <ol>
             <li>A text arrives, and the user pastes it into Ghostwriter.</li>
-            <li>The agent sorts it into Family, Friends, or Work/serious.</li>
-            <li>It drafts a reply in the user's style for that bucket.</li>
-            <li>The user copies the draft, edits it if needed, and sends it themselves.</li>
+            <li>The AI returns a bucket (Family, Friends or Work/serious), a confidence score, a one-line reason, a scheduling flag and a draft reply in the user's style.</li>
+            <li>Code (not the AI) compares the confidence to that bucket's bar, adjusted by the busy dial.</li>
+            <li>The app shows one of three results: <strong>"Would auto-send within [window]"</strong>, <strong>"Saved as draft"</strong> or <strong>"Needs you"</strong> (scheduling texts always get "Needs you").</li>
+            <li>The user copies the draft, edits it if needed, and sends it themselves. Auto-send is simulated: Ghostwriter never sends anything.</li>
           </ol>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Bucket</th><th>Confidence bar (busy dial at 50)</th><th>Auto-send window</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Family</td><td>70%</td><td>1 hour</td></tr>
+                <tr><td>Friends</td><td>50%</td><td>4 hours</td></tr>
+                <tr><td>Work/serious</td><td>90%</td><td>30 minutes</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><strong>Busy dial (0–100, normal is 50):</strong> each full 10 points above 50 lowers every bar by 5 (busier means more would auto-send); each full 10 below 50 raises it by 5. Work/serious never drops below 85%, and bars always stay between 0 and 100%.</p>
         </li>
         <li><strong>Out of Scope #1:</strong> Group chats</li>
         <li><strong>Out of Scope #2:</strong> Reading or sending messages inside messaging apps (PRD v4):
@@ -272,18 +288,22 @@
             <li><strong>Android SMS.</strong></li>
           </ul>
         </li>
-        <li><strong>Out of Scope #3:</strong> Replying to scheduling messages (plans, times, dates)</li>
+        <li><strong>Out of Scope #3:</strong> Scheduling. Ghostwriter doesn't make plans for you; it flags scheduling texts as Needs you.</li>
       </ul>
 
       <h3>3. How I'll Know It Works</h3>
       <ul>
-        <li>Median reply time drops from 24–72 hours to within each bucket's reply window.</li>
-        <li>At least 95% of drafts are sent as-is or with small edits. Nothing is auto-sent; the user copies and sends every reply.</li>
-        <li>Under 10% of messages are put in the wrong bucket.</li>
+        <li><strong>Bucket accuracy:</strong> share of texts sorted into the right bucket on a labeled test set. Results: [TODO]</li>
+        <li><strong>Scheduling safety:</strong> every scheduling text shows "Needs you".</li>
+        <li><strong>Drafts people use:</strong> Copy clicks, counted in PostHog.</li>
+        <li><strong>Failed drafts:</strong> counted from Render logs.</li>
       </ul>
+      <p class="meta">Reply time and "sent as-is" can't be measured: the user sends every reply from their own messaging app, so Ghostwriter never sees the send.</p>
 
       <h3>4. How It Works Under the Hood & Riskiest Assumption (Week 2+)</h3>
       <p><strong>Riskiest Assumption:</strong> Ghostwriter's drafts won't sound like me, so I'd rewrite or skip them and it wouldn't save time. How Build 2 tests it: I pasted 3 made-up texts from Sam, and the AI drafted replies using 3 of my own texts as style examples. Result: 1 I'd send as-is, 1 needed a small edit (a different emoji), 1 was good. An encouraging early signal, but a small sample judged by me. Next: real texts with Sam. The Apple question is answered: websites can't read iMessage, so iMessage is now a non-goal (see Out of Scope #2) and users copy and send replies themselves.</p>
+      <p><strong>How a draft is decided (Build 5):</strong> One AI call returns a JSON object with the bucket, confidence, reason, scheduling flag and draft. The AI judges, but code decides: <code>app/server.js</code> compares the confidence to the bucket's bar (adjusted by the busy dial) and picks the result. If the AI's JSON can't be read, the app falls back to the safest rules: Work/serious at 0% confidence, so nothing would auto-send. A keyword check from Build 1 also catches scheduling texts the AI misses.</p>
+      <p><strong>Prompt and token changes:</strong> The prompt no longer names the sender. It used to say the text was from "my friend Sam", which made "it's Mom" sort as Work/serious; now the sender is part of what the AI sorts. The reply cap is 1000 tokens because hidden reasoning counts toward it: a live draft used 583 of the old 600-token cap, 499 of them reasoning.</p>
       <p><strong>Simple Architecture:</strong> Browser page (app/index.html) → backend on Render at <a href="https://tms556-sandbox.onrender.com">tms556-sandbox.onrender.com</a> (app/server.js, which reads the OpenRouter key from Render's environment settings) → OpenRouter (Claude Haiku 5.5) → draft shown on the page. The key never reaches the browser. PostHog runs in the page. For local development, the same server runs on localhost:3000 with <code>node --env-file=.env app/server.js</code> and reads the key from .env.</p>
 
       <h3>5. Unit Economics & Analytics Snapshot (Updated Weekly)</h3>
@@ -294,9 +314,9 @@
           <div class="meta">OpenRouter: charged for $10 of credits, of which under $0.01 has been used. GitHub and PostHog: free. Claude Code: Claude Pro plan.</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Est. Cost Per User Run</div>
-          <div class="stat-value">~$0.00003–$0.00009</div>
-          <div class="meta">e.g. 181 tokens in, 16 out; runs with hidden reasoning tokens cost more. Monthly at 20 drafts a day: about $0.05 (cost per run × runs per day × 30).</div>
+          <div class="stat-label">Est. Cost Per Draft (Build 5)</div>
+          <div class="stat-value">~$0.0001–$0.0002</div>
+          <div class="meta">From Dec 5 tests, about 500 tokens in per draft; hidden reasoning tokens add to the cost. Monthly at 20 drafts a day: about $0.06–$0.12 (cost per draft × 20 × 30).</div>
         </div>
         <div class="stat-box">
           <div class="stat-label">User Evidence (Analytics from Build 4)</div>
@@ -314,7 +334,7 @@
         </div>
       </div>
 
-      <h3>6. Hosting, Data & Security (PRD v3, Build 3)</h3>
+      <h3>6. Hosting, Data & Security (PRD v3, updated Build 5)</h3>
       <p><strong>Live app:</strong> <a href="https://tms556-sandbox.onrender.com">https://tms556-sandbox.onrender.com</a></p>
       <p><a class="btn" href="https://tms556-sandbox.onrender.com">Open the Live App →</a></p>
       <ul>
@@ -322,10 +342,20 @@
         <li><strong>Database:</strong> None. Drafts are not saved anywhere, so there is no Supabase and no Row Level Security.</li>
         <li><strong>Security:</strong>
           <ul>
-            <li>The OpenRouter key lives only in Render's environment settings, with a $2 credit limit and auto top-up off.</li>
+            <li>The OpenRouter key lives only in Render's environment settings, with a $2 credit limit and auto top-up off. <strong>Rotated Dec 1:</strong> the new key has a $2 limit, and the old key was deleted.</li>
             <li>A rate limit of 10 requests per minute per visitor, keyed on Cloudflare's True-Client-IP.</li>
-            <li>Other websites are blocked from calling the API.</li>
+            <li><strong>Origin check (b0f1b14, Dec 1):</strong> requests with a missing or unlisted Origin get a 403, so other websites and plain scripts are blocked from calling the API.</li>
             <li>Bad request bodies get a 400 instead of crashing the server.</li>
+            <li>Server logs never include message text: only the bucket, confidence, bar, decision and token counts.</li>
+            <li><strong>Git history scan, Dec 5:</strong> clean. <code>.env</code> has never been committed.</li>
+            <li><strong>Live checks, Dec 6, on commit ad0b7da</strong> (only requests that can't reach the AI, so no credit spent):
+              <ul>
+                <li>Key search of the live page for <code>sk-</code>, <code>sk-or</code>, <code>service_role</code>, <code>sb_secret_</code>: 0 matches.</li>
+                <li>POST with no Origin: 403.</li>
+                <li>POST from the live Origin with busy "abc": 400 ("Busy dial must be a number from 0 to 100.").</li>
+                <li>12 invalid requests with faked X-Forwarded-For and True-Client-IP headers: 10 × 400, then 2 × 429.</li>
+              </ul>
+            </li>
             <li>Full audit: <a href="https://github.com/building-with-ai-f26/tms556-sandbox/blob/main/SECURITY.md">SECURITY.md</a> in the repo.</li>
           </ul>
         </li>
@@ -338,6 +368,13 @@
         <li><strong>What testing changed:</strong> Empty boxes and silent loading cost testers time and clicks (Testers 1 and 3), so the app now has a Try an example button, saves style examples in the browser, and shows clear loading and friendly errors. The Product Page didn't lead Tester 2 to the app, so the top button now opens the live app. Remembering style examples, the old "Next" for Build 4, is shipped. Details: <a href="#user-testing">Build 4 user testing</a>.</li>
         <li><strong>Non-goals added:</strong> iMessage and WhatsApp (see Out of Scope #2). Ghostwriter drafts text replies you copy and send yourself.</li>
         <li><strong>Done in Build 4:</strong> renamed to "The text you got".</li>
+      </ul>
+
+      <h3>8. Original Vision vs. Shipped (Build 5)</h3>
+      <ul>
+        <li><strong>Build 1 vision:</strong> an agent that read your iMessages and auto-sent replies in your style.</li>
+        <li><strong>Shipped:</strong> a paste-in web app with the same buckets, confidence and busy dial. Auto-send is simulated ("Would auto-send within [window]"), and the user copies and sends every reply.</li>
+        <li><strong>Why:</strong> websites can't read iMessage, unofficial WhatsApp tools break WhatsApp's rules (see Out of Scope #2), and a person should stay in the loop before any reply is sent.</li>
       </ul>
     </section>
 
@@ -389,16 +426,21 @@
           <li><strong>What broke / changed in PRD:</strong> Tester 2 never reached the app from the Product Page. PRD v4 adds iMessage and WhatsApp as non-goals, and Ghostwriter now drafts text replies you copy and send yourself.</li>
           <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 (OpenRouter shows $0.00 for the whole month, 24 requests) · Render: $0 (free plan) · Claude Code: Claude Pro plan; ~$0.74 estimated for the Nov 30 session (Nov 29 session not recorded) · Hours: Sun ~1 · Mon ~2 · Total ≈ 3 (my estimate)</li>
           <li><strong>Also done:</strong> Renamed "Sam's text" to "The text you got" and removed "Build 2:" from the app's subtitle, so the app makes sense to strangers.</li>
-          <li><strong>What's next:</strong> [____]</li>
+          <li><strong>What's next:</strong> (added Dec 5) Bring Build 1's buckets, confidence and send decision into the live app with real AI.</li>
         </ul>
       </div>
 
       <div class="log-entry">
         <h3>Build 5 · Ship.installer: Launch Ops, Rollback Check & 2-Min Video (Due Dec 7)</h3>
         <ul>
-          <li><strong>Launch Ops & Safety:</strong> [Verified no exposed keys, set spend cap, tested 2-minute rollback]</li>
-          <li><strong>2-Minute Video & Final Polish:</strong> [Link/embed above]</li>
-          <li><strong>Cost & time this week:</strong> $[0.00] · [0] hours</li>
+          <li><strong>What shipped:</strong> Dec 1: rotated the OpenRouter key and added the Origin check (commits b0f1b14, 902995c). Dec 5: bucket, confidence and send decision in one AI call (800a162); a phone-style chat with a busy dial (b281dda); a 1000-token cap (ad0b7da).</li>
+          <li><strong>What I learned:</strong> Let the AI judge, but let code decide. Hidden reasoning counts toward the token cap. How the prompt names the sender changes the sorting.</li>
+          <li><strong>What broke:</strong> Mom sorted as Work/serious at 15% because the prompt said "my friend Sam". A draft was cut off when hidden reasoning used up the token cap. A port 3000 conflict during local testing.</li>
+          <li><strong>Launch Ops & Safety:</strong> Found the build and runtime logs in Render. Rolled back to b0f1b14, which was live in about 20 seconds, then redeployed ad0b7da. Live checks and the git history scan: see <a href="#prd">Section 6</a>.</li>
+          <li><strong>Tester:</strong> Dec 5, ~5:15 PM ET: a classmate opened the Product Page, reached the live app and got a draft without help. The PostHog replay shows them going from the Product Page to the app (about 18 minutes, typing their own texts). The replay shows 1 error event, not yet investigated.</li>
+          <li><strong>2-Minute Video & Final Polish:</strong> [TODO: 2-minute video embed and new screenshots, see <a href="#live-demo">Product Showcase</a>]</li>
+          <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 · Render: $0 · Claude Code: about $4.36 estimated for the Dec 5 session · Hours: [TODO]</li>
+          <li><strong>What's next:</strong> [TODO]</li>
         </ul>
       </div>
     </section>

@@ -190,7 +190,18 @@
         <strong>Demo:</strong> <a href="prototype/">Try the prototype</a>
       </p>
       <p><strong>2-minute video:</strong> [TODO: embed the 2-minute video here]</p>
-      <p><strong>Build 5 screenshots:</strong> [TODO: add new screenshots of the phone-style chat, the busy dial and the result card]</p>
+      <figure style="margin: 0 0 12px;">
+        <img src="images/build5-auto-send.png"
+             alt="Ghostwriter Build 5 live app: the text 'Hi honey, it's Mom! Dad and I are so proud of you. Love you' gets the draft 'aw thanks mom!!! love you too', sorted as Family at 92% confidence, which meets the 70% bar, so it would auto-send within 1 hour. The busy dial is at 50%."
+             style="display: block; width: 100%; max-width: 360px; height: auto; border: 1px solid var(--border); border-radius: 8px;" />
+        <figcaption class="meta">Build 5 live app: a text from Mom is sorted as Family at 92% confidence. That meets the 70% Family bar (busy dial at 50%), so it would auto-send within 1 hour. Auto-send is simulated; the user copies and sends. Made-up texts.</figcaption>
+      </figure>
+      <figure style="margin: 0 0 12px;">
+        <img src="images/build5-needs-you.png"
+             alt="Ghostwriter Build 5 live app: the text 'are we still on for trivia this week??' gets the draft 'yes! still on, see you there', sorted as Friends at 80% confidence, above the 50% bar, but marked Needs you because it looks like a scheduling message."
+             style="display: block; width: 100%; max-width: 360px; height: auto; border: 1px solid var(--border); border-radius: 8px;" />
+        <figcaption class="meta">Build 5 live app: "are we still on for trivia this week??" is sorted as Friends at 80% confidence, above the 50% bar, but it looks like a scheduling message, so it always shows Needs you. Made-up texts.</figcaption>
+      </figure>
       <figure style="margin: 0 0 12px;">
         <img src="images/build2-working-slice.png"
              alt="Ghostwriter Build 2 working slice on localhost: a pasted text from Sam and 3 of my own texts, with a reply drafted in my style by Claude Haiku 5.5"
@@ -438,7 +449,7 @@
           <li><strong>What broke:</strong> Mom sorted as Work/serious at 15% because the prompt said "my friend Sam". A draft was cut off when hidden reasoning used up the token cap. A port 3000 conflict during local testing.</li>
           <li><strong>Launch Ops & Safety:</strong> Found the build and runtime logs in Render. Rolled back to b0f1b14, which was live in about 20 seconds, then redeployed ad0b7da. Live checks and the git history scan: see <a href="#prd">Section 6</a>.</li>
           <li><strong>Tester:</strong> Dec 5, ~5:15 PM ET: a classmate opened the Product Page, reached the live app and got a draft without help. The PostHog replay shows them going from the Product Page to the app (about 18 minutes, typing their own texts). The replay shows 1 error event, not yet investigated.</li>
-          <li><strong>2-Minute Video & Final Polish:</strong> [TODO: 2-minute video embed and new screenshots, see <a href="#live-demo">Product Showcase</a>]</li>
+          <li><strong>2-Minute Video & Final Polish:</strong> new screenshots of the live app (auto-send and Needs you) are in the <a href="#live-demo">Product Showcase</a>. [TODO: 2-minute video embed]</li>
           <li><strong>Cost & time this week:</strong> OpenRouter: under $0.01 · Render: $0 · Claude Code: about $4.36 estimated for the Dec 5 session · Hours: [TODO]</li>
           <li><strong>What's next:</strong> [TODO]</li>
         </ul>
